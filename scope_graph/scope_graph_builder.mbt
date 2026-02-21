@@ -30,7 +30,7 @@ fn GraphBuilder::add_decl(
   self : GraphBuilder,
   s : Int,
   x : String,
-  assoc_s : Int?,
+  assoc_s? : Int,
 ) -> Unit {
   let d = self.decls.length()
   self.decls.push(new_decl_node(d, x, s, assoc_s))
@@ -86,7 +86,7 @@ fn GraphBuilder::recb(
   s : Int,
 ) -> Unit {
   bs.each(b => {
-    self.add_decl(s, b.name, None)
+    self.add_decl(s, b.name)
     self.exp(b.expr, s)
   })
 }
@@ -99,7 +99,7 @@ fn GraphBuilder::parb(
   s1 : Int,
 ) -> Unit {
   bs.each(b => {
-    self.add_decl(s1, b.name, None)
+    self.add_decl(s1, b.name)
     self.exp(b.expr, s)
   })
 }
@@ -113,7 +113,7 @@ fn GraphBuilder::seqb(
   bs.fold(init=s, (s1, b) => {
     self.exp(b.expr, s1)
     let s2 = self.add_scope(parent_s=s1)
-    self.add_decl(s2, b.name, None)
+    self.add_decl(s2, b.name)
     s2
   })
 }
@@ -124,7 +124,7 @@ fn GraphBuilder::exp(self : GraphBuilder, e : @lm.LmExp, s : Int) -> Unit {
     @lm.LmExp::Name(xs) => self.rqid(xs, s)
     @lm.LmExp::Fun(x, e1) | @lm.LmExp::Fix(x, e1) => {
       let s1 = self.add_scope(parent_s=s)
-      self.add_decl(s1, x, None)
+      self.add_decl(s1, x)
       self.exp(e1, s1)
     }
     @lm.LmExp::Let(bs, e1) => {
@@ -154,7 +154,7 @@ fn GraphBuilder::dec(self : GraphBuilder, d : @lm.LmDecl, s : Int) -> Unit {
   match d {
     @lm.LmDecl::ModuleDecl(x, ds) => {
       let s1 = self.add_scope(parent_s=s)
-      self.add_decl(s, x, Some(s1))
+      self.add_decl(s, x, assoc_s=s1)
       self.recd(ds, s1)
     }
     @lm.LmDecl::ImportDecl(xs) => {
@@ -162,7 +162,7 @@ fn GraphBuilder::dec(self : GraphBuilder, d : @lm.LmDecl, s : Int) -> Unit {
       self.iqid(xs, s)
     }
     @lm.LmDecl::DefDecl(x, e) => {
-      self.add_decl(s, x, None)
+      self.add_decl(s, x)
       self.exp(e, s)
     }
   }
