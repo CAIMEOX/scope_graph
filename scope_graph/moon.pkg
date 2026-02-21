@@ -1,0 +1,5 @@
+import {
+  "moonbitlang/core/immut/hashmap" @ihashmap,
+  "moonbitlang/core/immut/hashset" @ihashset,
+  "CAIMEOX/scope_graph/lm" @lm,
+}

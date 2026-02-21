@@ -1,0 +1,9 @@
+{
+  "name": "CAIMEOX/scope_graph",
+  "version": "0.1.0",
+  "readme": "README.mbt.md",
+  "repository": "",
+  "license": "Apache-2.0",
+  "keywords": ["binding", "scope-graph"],
+  "description": "A Theory of Name Resolution"
+}

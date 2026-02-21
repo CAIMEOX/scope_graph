@@ -1,0 +1,57 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "CAIMEOX/scope_graph/lm"
+
+// Values
+pub fn qid_from_parts(Array[String]) -> LmQid?
+
+pub fn qid_parts(LmQid) -> Array[String]
+
+// Errors
+
+// Types and methods
+pub(all) struct LmBind {
+  name : String
+  expr : LmExp
+}
+pub impl Eq for LmBind
+pub impl Show for LmBind
+
+pub(all) enum LmDecl {
+  ModuleDecl(String, Array[LmDecl])
+  ImportDecl(LmQid)
+  DefDecl(String, LmExp)
+}
+pub impl Eq for LmDecl
+pub impl Show for LmDecl
+
+pub(all) enum LmExp {
+  Name(LmQid)
+  Fun(String, LmExp)
+  Fix(String, LmExp)
+  Let(Array[LmBind], LmExp)
+  LetRec(Array[LmBind], LmExp)
+  LetPar(Array[LmBind], LmExp)
+  App(LmExp, LmExp)
+  BinOp(LmExp, String, LmExp)
+  IntLit(Int)
+}
+pub impl Eq for LmExp
+pub impl Show for LmExp
+
+pub(all) struct LmProgram {
+  decls : Array[LmDecl]
+}
+pub impl Eq for LmProgram
+pub impl Show for LmProgram
+
+pub(all) enum LmQid {
+  Single(String)
+  Select(String, LmQid)
+}
+pub impl Eq for LmQid
+pub impl Show for LmQid
+
+// Type aliases
+
+// Traits
+

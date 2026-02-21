@@ -1,0 +1,121 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "CAIMEOX/scope_graph/scope_graph"
+
+import {
+  "moonbitlang/core/immut/hashset",
+  "CAIMEOX/scope_graph/lm",
+}
+
+// Values
+pub fn build_scope_graph(@lm.LmProgram) -> ScopeGraph raise ScopeGraphBuildError
+
+pub fn build_scope_graph_from_lm(@lm.LmProgram) -> ScopeGraph raise ScopeGraphBuildError
+
+pub fn new_decl_node(Int, String, Int, Int?) -> DeclNode
+
+pub fn new_ref_node(Int, String, Int, Bool) -> RefNode
+
+pub fn new_scope_graph(Array[ScopeNode], Array[DeclNode], Array[RefNode]) -> ScopeGraph
+
+pub fn new_scope_node(Int, Int?, Array[Int], Array[Int], Array[Int]) -> ScopeNode
+
+// Errors
+pub(all) suberror ScopeGraphBuildError {
+  InvalidGraph(ScopeGraphError)
+}
+pub impl Eq for ScopeGraphBuildError
+pub impl Show for ScopeGraphBuildError
+
+pub(all) suberror ScopeGraphError {
+  ScopeIdMismatch(index~ : Int, actual~ : Int)
+  InvalidParent(scope~ : Int, parent~ : Int)
+  ParentCycle(scope~ : Int)
+  ImportRefNotInScopeRefs(scope~ : Int, ref_id~ : Int)
+  InvalidDeclIdInScope(scope~ : Int, decl_id~ : Int)
+  InvalidRefIdInScope(scope~ : Int, ref_id~ : Int)
+  DeclIdMismatch(index~ : Int, actual~ : Int)
+  RefIdMismatch(index~ : Int, actual~ : Int)
+  InvalidDeclScope(decl_id~ : Int, scope~ : Int)
+  InvalidRefScope(ref_id~ : Int, scope~ : Int)
+  InvalidAssocScope(decl_id~ : Int, scope~ : Int)
+  DeclOwnerNotUnique(decl_id~ : Int, count~ : Int)
+  RefOwnerNotUnique(ref_id~ : Int, count~ : Int)
+  DeclMissingFromOwnerScope(decl_id~ : Int, scope~ : Int)
+  RefMissingFromOwnerScope(ref_id~ : Int, scope~ : Int)
+  ImportFlagMismatch(ref_id~ : Int, scope~ : Int)
+}
+pub impl Eq for ScopeGraphError
+pub impl Show for ScopeGraphError
+
+pub(all) suberror ScopeGraphResolveError {
+  InvalidRefId(ref_id~ : Int)
+  InvalidGraph(ScopeGraphError)
+}
+pub impl Eq for ScopeGraphResolveError
+pub impl Show for ScopeGraphResolveError
+
+// Types and methods
+pub(all) struct DeclNode {
+  id : Int
+  name : String
+  scope_id : Int
+  assoc_scope_id : Int?
+}
+pub impl Eq for DeclNode
+pub impl Show for DeclNode
+
+pub(all) struct RefNode {
+  id : Int
+  name : String
+  scope_id : Int
+  is_import : Bool
+}
+pub impl Eq for RefNode
+pub impl Show for RefNode
+
+pub(all) struct ResolutionResult {
+  ref_id : Int
+  name : String
+  decl_ids : @hashset.HashSet[Int]
+}
+pub impl Eq for ResolutionResult
+pub impl Show for ResolutionResult
+
+pub(all) struct ResolveSummary {
+  unresolved_refs : Int
+  ambiguous_refs : Int
+  unique_refs : Int
+}
+pub impl Eq for ResolveSummary
+pub impl Show for ResolveSummary
+
+pub(all) struct ScopeGraph {
+  scopes : Array[ScopeNode]
+  decls : Array[DeclNode]
+  refs : Array[RefNode]
+}
+pub fn ScopeGraph::decl_count(Self) -> Int
+pub fn ScopeGraph::is_well_formed(Self) -> Bool
+pub fn ScopeGraph::ref_count(Self) -> Int
+pub fn ScopeGraph::resolve_all(Self) -> Array[ResolutionResult] raise ScopeGraphResolveError
+pub fn ScopeGraph::resolve_ref(Self, Int) -> @hashset.HashSet[Int] raise ScopeGraphResolveError
+pub fn ScopeGraph::scope_count(Self) -> Int
+pub fn ScopeGraph::summarize(Self) -> ResolveSummary raise ScopeGraphResolveError
+pub fn ScopeGraph::validate(Self) -> Unit raise ScopeGraphError
+pub impl Eq for ScopeGraph
+pub impl Show for ScopeGraph
+
+pub(all) struct ScopeNode {
+  id : Int
+  parent : Int?
+  decl_ids : Array[Int]
+  ref_ids : Array[Int]
+  import_ref_ids : Array[Int]
+}
+pub impl Eq for ScopeNode
+pub impl Show for ScopeNode
+
+// Type aliases
+
+// Traits
+
