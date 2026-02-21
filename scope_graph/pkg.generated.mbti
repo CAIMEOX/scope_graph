@@ -2,8 +2,8 @@
 package "CAIMEOX/scope_graph/scope_graph"
 
 import {
-  "moonbitlang/core/immut/hashset",
   "CAIMEOX/scope_graph/lm",
+  "moonbitlang/core/immut/hashset",
 }
 
 // Values

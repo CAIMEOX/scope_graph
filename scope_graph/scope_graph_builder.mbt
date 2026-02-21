@@ -5,6 +5,8 @@ pub(all) suberror ScopeGraphBuildError {
 } derive(Eq, Show)
 
 ///|
+/// Notation aligned with Fig.17: prog/recd/dec/exp/rqid/iqid/recb/parb/seqb
+/// with local symbols d/ds, e/e1/e2, bs, xs, s/s1/s2.
 priv struct GraphBuilder {
   scopes : Array[ScopeNode]
   decls : Array[DeclNode]
@@ -17,175 +19,162 @@ fn GraphBuilder::new() -> GraphBuilder {
 }
 
 ///|
-fn GraphBuilder::add_scope(self : GraphBuilder, parent : Int?) -> Int {
-  let scope_id = self.scopes.length()
-  self.scopes.push(new_scope_node(scope_id, parent, [], [], []))
-  scope_id
+fn GraphBuilder::add_scope(self : GraphBuilder, parent_s? : Int) -> Int {
+  let s = self.scopes.length()
+  self.scopes.push(new_scope_node(s, parent_s, [], [], []))
+  s
 }
 
 ///|
 fn GraphBuilder::add_decl(
   self : GraphBuilder,
-  scope_id : Int,
-  name : String,
-  assoc_scope_id : Int?,
-) -> Int {
-  let decl_id = self.decls.length()
-  self.decls.push(new_decl_node(decl_id, name, scope_id, assoc_scope_id))
-  self.scopes[scope_id].decl_ids.push(decl_id)
-  decl_id
+  s : Int,
+  x : String,
+  assoc_s : Int?,
+) -> Unit {
+  let d = self.decls.length()
+  self.decls.push(new_decl_node(d, x, s, assoc_s))
+  self.scopes[s].decl_ids.push(d)
 }
 
 ///|
 fn GraphBuilder::add_ref(
   self : GraphBuilder,
-  scope_id : Int,
-  name : String,
+  s : Int,
+  x : String,
   is_import : Bool,
-) -> Int {
-  let ref_id = self.refs.length()
-  self.refs.push(new_ref_node(ref_id, name, scope_id, is_import))
-  self.scopes[scope_id].ref_ids.push(ref_id)
+) -> Unit {
+  let r = self.refs.length()
+  self.refs.push(new_ref_node(r, x, s, is_import))
+  self.scopes[s].ref_ids.push(r)
   if is_import {
-    self.scopes[scope_id].import_ref_ids.push(ref_id)
+    self.scopes[s].import_ref_ids.push(r)
   }
-  ref_id
 }
 
 ///|
-fn GraphBuilder::build_qid_r(
-  self : GraphBuilder,
-  qid : @lm.LmQid,
-  scope_id : Int,
-) -> Unit {
-  match qid {
-    @lm.LmQid::Single(name) => {
-      ignore(self.add_ref(scope_id, name, false))
+fn GraphBuilder::rqid(self : GraphBuilder, xs : @lm.LmQid, s : Int) -> Unit {
+  match xs {
+    @lm.LmQid::Single(x) => {
+      self.add_ref(s, x, false)
       ()
     }
-    @lm.LmQid::Select(head, tail) => {
-      ignore(self.add_ref(scope_id, head, false))
-      let anon_scope_id = self.add_scope(None)
-      ignore(self.add_ref(anon_scope_id, head, true))
-      self.build_qid_r(tail, anon_scope_id)
+    @lm.LmQid::Select(x, xs1) => {
+      self.add_ref(s, x, false)
+      let s1 = self.add_scope()
+      self.add_ref(s1, x, true)
+      self.rqid(xs1, s1)
     }
   }
 }
 
 ///|
-fn GraphBuilder::build_qid_i(
-  self : GraphBuilder,
-  qid : @lm.LmQid,
-  scope_id : Int,
-) -> Unit {
-  match qid {
-    @lm.LmQid::Single(name) => {
-      ignore(self.add_ref(scope_id, name, true))
+fn GraphBuilder::iqid(self : GraphBuilder, xs : @lm.LmQid, s : Int) -> Unit {
+  match xs {
+    @lm.LmQid::Single(x) => {
+      self.add_ref(s, x, true)
       ()
     }
-    @lm.LmQid::Select(_, tail) => self.build_qid_i(tail, scope_id)
+    @lm.LmQid::Select(_, xs1) => self.iqid(xs1, s)
   }
 }
 
 ///|
-fn GraphBuilder::build_bindings_rec(
+fn GraphBuilder::recb(
   self : GraphBuilder,
-  binds : Array[@lm.LmBind],
-  scope_id : Int,
+  bs : Array[@lm.LmBind],
+  s : Int,
 ) -> Unit {
-  binds.each(bind => {
-    ignore(self.add_decl(scope_id, bind.name, None))
-    self.build_exp(bind.expr, scope_id)
+  bs.each(b => {
+    self.add_decl(s, b.name, None)
+    self.exp(b.expr, s)
   })
 }
 
 ///|
-fn GraphBuilder::build_bindings_par(
+fn GraphBuilder::parb(
   self : GraphBuilder,
-  binds : Array[@lm.LmBind],
-  init_scope_id : Int,
-  decl_scope_id : Int,
+  bs : Array[@lm.LmBind],
+  s : Int,
+  s1 : Int,
 ) -> Unit {
-  binds.each(bind => {
-    ignore(self.add_decl(decl_scope_id, bind.name, None))
-    self.build_exp(bind.expr, init_scope_id)
+  bs.each(b => {
+    self.add_decl(s1, b.name, None)
+    self.exp(b.expr, s)
   })
 }
 
 ///|
-fn GraphBuilder::build_bindings_seq(
+fn GraphBuilder::seqb(
   self : GraphBuilder,
-  binds : Array[@lm.LmBind],
-  start_scope_id : Int,
+  bs : Array[@lm.LmBind],
+  s : Int,
 ) -> Int {
-  binds.fold(init=start_scope_id, (scope_id, bind) => {
-    self.build_exp(bind.expr, scope_id)
-    let next_scope_id = self.add_scope(Some(scope_id))
-    ignore(self.add_decl(next_scope_id, bind.name, None))
-    next_scope_id
+  bs.fold(init=s, (s1, b) => {
+    self.exp(b.expr, s1)
+    let s2 = self.add_scope(parent_s=s1)
+    self.add_decl(s2, b.name, None)
+    s2
   })
 }
 
 ///|
-fn GraphBuilder::build_exp(
-  self : GraphBuilder,
-  exp : @lm.LmExp,
-  scope_id : Int,
-) -> Unit {
-  match exp {
-    @lm.LmExp::Name(qid) => self.build_qid_r(qid, scope_id)
-    @lm.LmExp::Fun(name, body) | @lm.LmExp::Fix(name, body) => {
-      let inner_scope_id = self.add_scope(Some(scope_id))
-      ignore(self.add_decl(inner_scope_id, name, None))
-      self.build_exp(body, inner_scope_id)
+fn GraphBuilder::exp(self : GraphBuilder, e : @lm.LmExp, s : Int) -> Unit {
+  match e {
+    @lm.LmExp::Name(xs) => self.rqid(xs, s)
+    @lm.LmExp::Fun(x, e1) | @lm.LmExp::Fix(x, e1) => {
+      let s1 = self.add_scope(parent_s=s)
+      self.add_decl(s1, x, None)
+      self.exp(e1, s1)
     }
-    @lm.LmExp::Let(binds, body) => {
-      let body_scope_id = self.build_bindings_seq(binds, scope_id)
-      self.build_exp(body, body_scope_id)
+    @lm.LmExp::Let(bs, e1) => {
+      let s1 = self.seqb(bs, s)
+      self.exp(e1, s1)
     }
-    @lm.LmExp::LetRec(binds, body) => {
-      let inner_scope_id = self.add_scope(Some(scope_id))
-      self.build_bindings_rec(binds, inner_scope_id)
-      self.build_exp(body, inner_scope_id)
+    @lm.LmExp::LetRec(bs, e1) => {
+      let s1 = self.add_scope(parent_s=s)
+      self.recb(bs, s1)
+      self.exp(e1, s1)
     }
-    @lm.LmExp::LetPar(binds, body) => {
-      let inner_scope_id = self.add_scope(Some(scope_id))
-      self.build_bindings_par(binds, scope_id, inner_scope_id)
-      self.build_exp(body, inner_scope_id)
+    @lm.LmExp::LetPar(bs, e1) => {
+      let s1 = self.add_scope(parent_s=s)
+      self.parb(bs, s, s1)
+      self.exp(e1, s1)
     }
-    @lm.LmExp::App(lhs, rhs) => {
-      self.build_exp(lhs, scope_id)
-      self.build_exp(rhs, scope_id)
-    }
-    @lm.LmExp::BinOp(lhs, _, rhs) => {
-      self.build_exp(lhs, scope_id)
-      self.build_exp(rhs, scope_id)
+    @lm.LmExp::App(e1, e2) | @lm.LmExp::BinOp(e1, _, e2) => {
+      self.exp(e1, s)
+      self.exp(e2, s)
     }
     @lm.LmExp::IntLit(_) => ()
   }
 }
 
 ///|
-fn GraphBuilder::build_decl(
-  self : GraphBuilder,
-  decl : @lm.LmDecl,
-  scope_id : Int,
-) -> Unit {
-  match decl {
-    @lm.LmDecl::ModuleDecl(name, decls) => {
-      let inner_scope_id = self.add_scope(Some(scope_id))
-      ignore(self.add_decl(scope_id, name, Some(inner_scope_id)))
-      decls.each(decl => self.build_decl(decl, inner_scope_id))
+fn GraphBuilder::dec(self : GraphBuilder, d : @lm.LmDecl, s : Int) -> Unit {
+  match d {
+    @lm.LmDecl::ModuleDecl(x, ds) => {
+      let s1 = self.add_scope(parent_s=s)
+      self.add_decl(s, x, Some(s1))
+      self.recd(ds, s1)
     }
-    @lm.LmDecl::ImportDecl(qid) => {
-      self.build_qid_r(qid, scope_id)
-      self.build_qid_i(qid, scope_id)
+    @lm.LmDecl::ImportDecl(xs) => {
+      self.rqid(xs, s)
+      self.iqid(xs, s)
     }
-    @lm.LmDecl::DefDecl(name, exp) => {
-      ignore(self.add_decl(scope_id, name, None))
-      self.build_exp(exp, scope_id)
+    @lm.LmDecl::DefDecl(x, e) => {
+      self.add_decl(s, x, None)
+      self.exp(e, s)
     }
   }
+}
+
+///|
+fn GraphBuilder::recd(
+  self : GraphBuilder,
+  ds : Array[@lm.LmDecl],
+  s : Int,
+) -> Unit {
+  ds.each(d => self.dec(d, s))
 }
 
 ///|
@@ -201,14 +190,21 @@ fn ensure_valid_graph(graph : ScopeGraph) -> Unit raise ScopeGraphBuildError {
 }
 
 ///|
+fn GraphBuilder::prog(
+  p : @lm.LmProgram,
+) -> ScopeGraph raise ScopeGraphBuildError {
+  let g = GraphBuilder::new()
+  let s = g.add_scope()
+  g.recd(p.decls, s)
+  let graph = g.finish()
+  ensure_valid_graph(graph)
+  graph
+}
+
+///|
 /// Build a scope graph from LM AST (M2 coverage).
 pub fn build_scope_graph_from_lm(
   program : @lm.LmProgram,
 ) -> ScopeGraph raise ScopeGraphBuildError {
-  let builder = GraphBuilder::new()
-  let root_scope_id = builder.add_scope(None)
-  program.decls.each(decl => builder.build_decl(decl, root_scope_id))
-  let graph = builder.finish()
-  ensure_valid_graph(graph)
-  graph
+  GraphBuilder::prog(program)
 }
