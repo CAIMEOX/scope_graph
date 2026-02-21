@@ -25,10 +25,10 @@ type DeclSet = @ihashset.HashSet[Int]
 type ResolveEnv = @ihashmap.HashMap[String, DeclSet]
 
 ///|
-type SeenImports = @ihashset.HashSet[Int]
+type ImportsI = @ihashset.HashSet[Int]
 
 ///|
-type SeenScopes = @ihashset.HashSet[Int]
+type ScopesS = @ihashset.HashSet[Int]
 
 ///|
 fn empty_decl_set() -> DeclSet {
@@ -41,12 +41,12 @@ fn empty_env() -> ResolveEnv {
 }
 
 ///|
-fn empty_seen_imports() -> SeenImports {
+fn empty_imports_i() -> ImportsI {
   @ihashset.new()
 }
 
 ///|
-fn empty_seen_scopes() -> SeenScopes {
+fn empty_scopes_s() -> ScopesS {
   @ihashset.new()
 }
 
@@ -56,8 +56,8 @@ fn env_get(env : ResolveEnv, name : String) -> DeclSet {
 }
 
 ///|
-/// Shadowing: keep names from `left`; only add missing names from `right`.
-fn env_shadow(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
+/// $$E_1 / E_2 = E_1 \cup \{x_i^D \in E_2 \mid \nexists x_j^D \in E_1\}$$
+fn shadow(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
   right.fold(init=left, (acc, name, decl_set) => {
     if acc.contains(name) {
       acc
@@ -68,13 +68,20 @@ fn env_shadow(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
 }
 
 ///|
-/// Union merge: declarations of same name are set-unioned.
-fn env_union(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
+/// Pointwise set union on environments.
+fn union_env(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
   right.fold(init=left, (acc, name, decl_set) => {
     guard acc.get(name) is Some(existing) else { acc.add(name, decl_set) }
     acc.add(name, existing.union(decl_set))
   })
 }
+
+///|
+/// Fig.18 symbol mapping:
+/// - `i` is seen import-set $I$
+/// - `s_seen` is seen scope-set $S$
+/// - `s` is current scope
+/// - `r` is a reference id ($x_i^R$)
 
 ///|
 fn ScopeGraph::is_valid_ref_id(self : ScopeGraph, ref_id : Int) -> Bool {
@@ -91,13 +98,14 @@ fn ScopeGraph::ensure_valid_for_resolution(
 }
 
 ///|
+/// $$\mathrm{EnvD}[I,S](s)=\begin{cases}\varnothing & s \in S\\D(s)&\text{otherwise}\end{cases}$$
 fn ScopeGraph::env_d(
   self : ScopeGraph,
-  seen_scopes : SeenScopes,
-  scope_id : Int,
+  s_seen : ScopesS,
+  s : Int,
 ) -> ResolveEnv {
-  guard not(seen_scopes.contains(scope_id)) else { empty_env() }
-  self.scopes[scope_id].decl_ids.fold(init=empty_env(), (env, decl_id) => {
+  guard not(s_seen.contains(s)) else { empty_env() }
+  self.scopes[s].decl_ids.fold(init=empty_env(), (env, decl_id) => {
     let decl = self.decls[decl_id]
     let current = env_get(env, decl.name)
     env.add(decl.name, current.add(decl_id))
@@ -105,93 +113,84 @@ fn ScopeGraph::env_d(
 }
 
 ///|
+/// $$\mathrm{EnvI}[I,S](s)=\begin{cases}
+/// \varnothing & s \in S \\
+/// \bigcup\{\mathrm{EnvL}[I,\{s\}\cup S](s') \mid y_i^R \in I(s)\setminus I \land y_j^{D:s'} \in \mathrm{Res}[I](y_i^R)\}
+/// \end{cases}$$
 fn ScopeGraph::env_i(
   self : ScopeGraph,
-  seen_imports : SeenImports,
-  seen_scopes : SeenScopes,
-  scope_id : Int,
+  i : ImportsI,
+  s_seen : ScopesS,
+  s : Int,
 ) -> ResolveEnv raise ScopeGraphResolveError {
-  guard not(seen_scopes.contains(scope_id)) else { empty_env() }
-  let next_seen_scopes = seen_scopes.add(scope_id)
-
-  self.scopes[scope_id].import_ref_ids.fold(init=empty_env(), (
-    imports_env,
-    ref_id,
-  ) => {
-    if seen_imports.contains(ref_id) {
+  guard not(s_seen.contains(s)) else { empty_env() }
+  let next_s_seen = s_seen.add(s)
+  self.scopes[s].import_ref_ids.fold(init=empty_env(), (imports_env, y_i_r) => {
+    if i.contains(y_i_r) {
       return imports_env
     }
 
-    let resolved_decls = self.resolve_ref_with_seen(ref_id, seen_imports)
+    let res_y_i = self.res(y_i_r, i)
     let mut imported_env = empty_env()
-    resolved_decls.each(decl_id => {
-      guard self.decls[decl_id].assoc_scope_id is Some(imported_scope_id) else {
-        ()
-      }
-      imported_env = env_union(
-        imported_env,
-        self.env_l(seen_imports, next_seen_scopes, imported_scope_id),
-      )
+    res_y_i.each(decl_id => {
+      guard self.decls[decl_id].assoc_scope_id is Some(s1) else { () }
+      imported_env = union_env(imported_env, self.env_l(i, next_s_seen, s1))
     })
-    env_union(imports_env, imported_env)
+    union_env(imports_env, imported_env)
   })
 }
 
 ///|
+/// $$\mathrm{EnvP}[I,S](s)=\begin{cases}
+/// \varnothing & s \in S \\
+/// \mathrm{EnvV}[I,\{s\}\cup S](P(s)) & \text{if } P(s)\text{ exists}
+/// \end{cases}$$
 fn ScopeGraph::env_p(
   self : ScopeGraph,
-  seen_imports : SeenImports,
-  seen_scopes : SeenScopes,
-  scope_id : Int,
+  i : ImportsI,
+  s_seen : ScopesS,
+  s : Int,
 ) -> ResolveEnv raise ScopeGraphResolveError {
-  guard not(seen_scopes.contains(scope_id)) else { empty_env() }
-  guard self.scopes[scope_id].parent is Some(parent_id) else { empty_env() }
-  self.env_v(seen_imports, seen_scopes.add(scope_id), parent_id)
+  guard not(s_seen.contains(s)) else { empty_env() }
+  guard self.scopes[s].parent is Some(p_s) else { empty_env() }
+  self.env_v(i, s_seen.add(s), p_s)
 }
 
 ///|
+/// $$\mathrm{EnvL}[I,S](s)=\mathrm{EnvD}[I,S](s) \,/\, \mathrm{EnvI}[I,S](s)$$
 fn ScopeGraph::env_l(
   self : ScopeGraph,
-  seen_imports : SeenImports,
-  seen_scopes : SeenScopes,
-  scope_id : Int,
+  i : ImportsI,
+  s_seen : ScopesS,
+  s : Int,
 ) -> ResolveEnv raise ScopeGraphResolveError {
-  env_shadow(
-    self.env_d(seen_scopes, scope_id),
-    self.env_i(seen_imports, seen_scopes, scope_id),
-  )
+  shadow(self.env_d(s_seen, s), self.env_i(i, s_seen, s))
 }
 
 ///|
+/// $$\mathrm{EnvV}[I,S](s)=\mathrm{EnvL}[I,S](s) \,/\, \mathrm{EnvP}[I,S](s)$$
 fn ScopeGraph::env_v(
   self : ScopeGraph,
-  seen_imports : SeenImports,
-  seen_scopes : SeenScopes,
-  scope_id : Int,
+  i : ImportsI,
+  s_seen : ScopesS,
+  s : Int,
 ) -> ResolveEnv raise ScopeGraphResolveError {
-  env_shadow(
-    self.env_l(seen_imports, seen_scopes, scope_id),
-    self.env_p(seen_imports, seen_scopes, scope_id),
-  )
+  shadow(self.env_l(i, s_seen, s), self.env_p(i, s_seen, s))
 }
 
 ///|
-fn ScopeGraph::resolve_ref_with_seen(
+/// $$\mathrm{Res}[I](x_i^R)=\{x_j^D \mid \exists s.\ x_i^R\in R(s)\land x_j^D\in\mathrm{EnvV}[I,\varnothing](s)\}$$
+fn ScopeGraph::res(
   self : ScopeGraph,
-  ref_id : Int,
-  seen_imports : SeenImports,
+  r : Int,
+  i : ImportsI,
 ) -> DeclSet raise ScopeGraphResolveError {
-  if !self.is_valid_ref_id(ref_id) {
-    raise ScopeGraphResolveError::InvalidRefId(ref_id~)
+  if !self.is_valid_ref_id(r) {
+    raise ScopeGraphResolveError::InvalidRefId(ref_id=r)
   }
-
-  let ref_node = self.refs[ref_id]
-  let visible_env = self.env_v(
-    seen_imports.add(ref_id),
-    empty_seen_scopes(),
-    ref_node.scope_id,
-  )
-  env_get(visible_env, ref_node.name)
+  let x_i_r = self.refs[r]
+  let env_v = self.env_v(i.add(r), empty_scopes_s(), x_i_r.scope_id)
+  env_get(env_v, x_i_r.name)
 }
 
 ///|
@@ -201,7 +200,7 @@ pub fn ScopeGraph::resolve_ref(
   ref_id : Int,
 ) -> DeclSet raise ScopeGraphResolveError {
   self.ensure_valid_for_resolution()
-  self.resolve_ref_with_seen(ref_id, empty_seen_imports())
+  self.res(ref_id, empty_imports_i())
 }
 
 ///|
@@ -212,7 +211,7 @@ pub fn ScopeGraph::resolve_all(
   self.refs.mapi((ref_id, ref_node) => ResolutionResult::{
     ref_id,
     name: ref_node.name,
-    decl_ids: self.resolve_ref_with_seen(ref_id, empty_seen_imports()),
+    decl_ids: self.res(ref_id, empty_imports_i()),
   })
 }
 
