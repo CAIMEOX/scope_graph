@@ -58,6 +58,6 @@ pub fn qid_from_parts(parts : Array[String]) -> LmQid? {
     }
   }
 
-  guard !parts.is_empty() else { return None }
+  guard !parts.is_empty() else { None }
   Some(build(parts, 0))
 }

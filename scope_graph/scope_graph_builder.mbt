@@ -5,29 +5,22 @@ pub(all) suberror ScopeGraphBuildError {
 } derive(Eq, Show)
 
 ///|
-/// Notation aligned with Fig.17: prog/recd/dec/exp/rqid/iqid/recb/parb/seqb
+/// Fig.17 builder helpers operate directly on `ScopeGraph` as mutable state,
 /// with local symbols d/ds, e/e1/e2, bs, xs, s/s1/s2.
-priv struct GraphBuilder {
-  scopes : Array[ScopeNode]
-  decls : Array[DeclNode]
-  refs : Array[RefNode]
+fn new_graph() -> ScopeGraph {
+  new_scope_graph([], [], [])
 }
 
 ///|
-fn GraphBuilder::new() -> GraphBuilder {
-  GraphBuilder::{ scopes: [], decls: [], refs: [] }
-}
-
-///|
-fn GraphBuilder::add_scope(self : GraphBuilder, parent_s? : Int) -> Int {
+fn ScopeGraph::add_scope(self : ScopeGraph, parent_s? : Int) -> Int {
   let s = self.scopes.length()
   self.scopes.push(new_scope_node(s, parent_s, [], [], []))
   s
 }
 
 ///|
-fn GraphBuilder::add_decl(
-  self : GraphBuilder,
+fn ScopeGraph::add_decl(
+  self : ScopeGraph,
   s : Int,
   x : String,
   assoc_s? : Int,
@@ -38,8 +31,8 @@ fn GraphBuilder::add_decl(
 }
 
 ///|
-fn GraphBuilder::add_ref(
-  self : GraphBuilder,
+fn ScopeGraph::add_ref(
+  self : ScopeGraph,
   s : Int,
   x : String,
   is_import : Bool,
@@ -53,12 +46,9 @@ fn GraphBuilder::add_ref(
 }
 
 ///|
-fn GraphBuilder::rqid(self : GraphBuilder, xs : @lm.LmQid, s : Int) -> Unit {
+fn ScopeGraph::rqid(self : ScopeGraph, xs : @lm.LmQid, s : Int) -> Unit {
   match xs {
-    @lm.LmQid::Single(x) => {
-      self.add_ref(s, x, false)
-      ()
-    }
+    @lm.LmQid::Single(x) => self.add_ref(s, x, false)
     @lm.LmQid::Select(x, xs1) => {
       self.add_ref(s, x, false)
       let s1 = self.add_scope()
@@ -69,22 +59,15 @@ fn GraphBuilder::rqid(self : GraphBuilder, xs : @lm.LmQid, s : Int) -> Unit {
 }
 
 ///|
-fn GraphBuilder::iqid(self : GraphBuilder, xs : @lm.LmQid, s : Int) -> Unit {
+fn ScopeGraph::iqid(self : ScopeGraph, xs : @lm.LmQid, s : Int) -> Unit {
   match xs {
-    @lm.LmQid::Single(x) => {
-      self.add_ref(s, x, true)
-      ()
-    }
+    @lm.LmQid::Single(x) => self.add_ref(s, x, true)
     @lm.LmQid::Select(_, xs1) => self.iqid(xs1, s)
   }
 }
 
 ///|
-fn GraphBuilder::recb(
-  self : GraphBuilder,
-  bs : Array[@lm.LmBind],
-  s : Int,
-) -> Unit {
+fn ScopeGraph::recb(self : ScopeGraph, bs : Array[@lm.LmBind], s : Int) -> Unit {
   bs.each(b => {
     self.add_decl(s, b.name)
     self.exp(b.expr, s)
@@ -92,8 +75,8 @@ fn GraphBuilder::recb(
 }
 
 ///|
-fn GraphBuilder::parb(
-  self : GraphBuilder,
+fn ScopeGraph::parb(
+  self : ScopeGraph,
   bs : Array[@lm.LmBind],
   s : Int,
   s1 : Int,
@@ -105,11 +88,7 @@ fn GraphBuilder::parb(
 }
 
 ///|
-fn GraphBuilder::seqb(
-  self : GraphBuilder,
-  bs : Array[@lm.LmBind],
-  s : Int,
-) -> Int {
+fn ScopeGraph::seqb(self : ScopeGraph, bs : Array[@lm.LmBind], s : Int) -> Int {
   bs.fold(init=s, (s1, b) => {
     self.exp(b.expr, s1)
     let s2 = self.add_scope(parent_s=s1)
@@ -119,7 +98,7 @@ fn GraphBuilder::seqb(
 }
 
 ///|
-fn GraphBuilder::exp(self : GraphBuilder, e : @lm.LmExp, s : Int) -> Unit {
+fn ScopeGraph::exp(self : ScopeGraph, e : @lm.LmExp, s : Int) -> Unit {
   match e {
     @lm.LmExp::Name(xs) => self.rqid(xs, s)
     @lm.LmExp::Fun(x, e1) | @lm.LmExp::Fix(x, e1) => {
@@ -150,7 +129,7 @@ fn GraphBuilder::exp(self : GraphBuilder, e : @lm.LmExp, s : Int) -> Unit {
 }
 
 ///|
-fn GraphBuilder::dec(self : GraphBuilder, d : @lm.LmDecl, s : Int) -> Unit {
+fn ScopeGraph::dec(self : ScopeGraph, d : @lm.LmDecl, s : Int) -> Unit {
   match d {
     @lm.LmDecl::ModuleDecl(x, ds) => {
       let s1 = self.add_scope(parent_s=s)
@@ -169,17 +148,8 @@ fn GraphBuilder::dec(self : GraphBuilder, d : @lm.LmDecl, s : Int) -> Unit {
 }
 
 ///|
-fn GraphBuilder::recd(
-  self : GraphBuilder,
-  ds : Array[@lm.LmDecl],
-  s : Int,
-) -> Unit {
+fn ScopeGraph::recd(self : ScopeGraph, ds : Array[@lm.LmDecl], s : Int) -> Unit {
   ds.each(d => self.dec(d, s))
-}
-
-///|
-fn GraphBuilder::finish(self : GraphBuilder) -> ScopeGraph {
-  new_scope_graph(self.scopes, self.decls, self.refs)
 }
 
 ///|
@@ -190,15 +160,12 @@ fn ensure_valid_graph(graph : ScopeGraph) -> Unit raise ScopeGraphBuildError {
 }
 
 ///|
-fn GraphBuilder::prog(
-  p : @lm.LmProgram,
-) -> ScopeGraph raise ScopeGraphBuildError {
-  let g = GraphBuilder::new()
+fn ScopeGraph::prog(p : @lm.LmProgram) -> ScopeGraph raise ScopeGraphBuildError {
+  let g = new_graph()
   let s = g.add_scope()
   g.recd(p.decls, s)
-  let graph = g.finish()
-  ensure_valid_graph(graph)
-  graph
+  ensure_valid_graph(g)
+  g
 }
 
 ///|
@@ -206,5 +173,5 @@ fn GraphBuilder::prog(
 pub fn build_scope_graph_from_lm(
   program : @lm.LmProgram,
 ) -> ScopeGraph raise ScopeGraphBuildError {
-  GraphBuilder::prog(program)
+  ScopeGraph::prog(program)
 }

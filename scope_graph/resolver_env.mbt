@@ -52,8 +52,7 @@ fn empty_seen_scopes() -> SeenScopes {
 
 ///|
 fn env_get(env : ResolveEnv, name : String) -> DeclSet {
-  guard env.get(name) is Some(decl_set) else { return empty_decl_set() }
-  decl_set
+  env.get(name).unwrap_or(empty_decl_set())
 }
 
 ///|
@@ -72,9 +71,7 @@ fn env_shadow(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
 /// Union merge: declarations of same name are set-unioned.
 fn env_union(left : ResolveEnv, right : ResolveEnv) -> ResolveEnv {
   right.fold(init=left, (acc, name, decl_set) => {
-    guard acc.get(name) is Some(existing) else {
-      return acc.add(name, decl_set)
-    }
+    guard acc.get(name) is Some(existing) else { acc.add(name, decl_set) }
     acc.add(name, existing.union(decl_set))
   })
 }
@@ -99,9 +96,7 @@ fn ScopeGraph::env_d(
   seen_scopes : SeenScopes,
   scope_id : Int,
 ) -> ResolveEnv {
-  if seen_scopes.contains(scope_id) {
-    return empty_env()
-  }
+  guard not(seen_scopes.contains(scope_id)) else { empty_env() }
   self.scopes[scope_id].decl_ids.fold(init=empty_env(), (env, decl_id) => {
     let decl = self.decls[decl_id]
     let current = env_get(env, decl.name)
@@ -116,9 +111,7 @@ fn ScopeGraph::env_i(
   seen_scopes : SeenScopes,
   scope_id : Int,
 ) -> ResolveEnv raise ScopeGraphResolveError {
-  if seen_scopes.contains(scope_id) {
-    return empty_env()
-  }
+  guard not(seen_scopes.contains(scope_id)) else { empty_env() }
   let next_seen_scopes = seen_scopes.add(scope_id)
 
   self.scopes[scope_id].import_ref_ids.fold(init=empty_env(), (
@@ -133,7 +126,7 @@ fn ScopeGraph::env_i(
     let mut imported_env = empty_env()
     resolved_decls.each(decl_id => {
       guard self.decls[decl_id].assoc_scope_id is Some(imported_scope_id) else {
-        return ()
+        ()
       }
       imported_env = env_union(
         imported_env,
@@ -151,12 +144,8 @@ fn ScopeGraph::env_p(
   seen_scopes : SeenScopes,
   scope_id : Int,
 ) -> ResolveEnv raise ScopeGraphResolveError {
-  if seen_scopes.contains(scope_id) {
-    return empty_env()
-  }
-  guard self.scopes[scope_id].parent is Some(parent_id) else {
-    return empty_env()
-  }
+  guard not(seen_scopes.contains(scope_id)) else { empty_env() }
+  guard self.scopes[scope_id].parent is Some(parent_id) else { empty_env() }
   self.env_v(seen_imports, seen_scopes.add(scope_id), parent_id)
 }
 
@@ -240,25 +229,25 @@ pub fn ScopeGraph::summarize(
       unique_refs: 0,
     },
     (acc, result) => {
-      let n = result.decl_ids.length()
-      if n == 0 {
-        ResolveSummary::{
-          unresolved_refs: acc.unresolved_refs + 1,
-          ambiguous_refs: acc.ambiguous_refs,
-          unique_refs: acc.unique_refs,
-        }
-      } else if n == 1 {
-        ResolveSummary::{
-          unresolved_refs: acc.unresolved_refs,
-          ambiguous_refs: acc.ambiguous_refs,
-          unique_refs: acc.unique_refs + 1,
-        }
-      } else {
-        ResolveSummary::{
-          unresolved_refs: acc.unresolved_refs,
-          ambiguous_refs: acc.ambiguous_refs + 1,
-          unique_refs: acc.unique_refs,
-        }
+      match result.decl_ids.length() {
+        0 =>
+          ResolveSummary::{
+            unresolved_refs: acc.unresolved_refs + 1,
+            ambiguous_refs: acc.ambiguous_refs,
+            unique_refs: acc.unique_refs,
+          }
+        1 =>
+          ResolveSummary::{
+            unresolved_refs: acc.unresolved_refs,
+            ambiguous_refs: acc.ambiguous_refs,
+            unique_refs: acc.unique_refs + 1,
+          }
+        _ =>
+          ResolveSummary::{
+            unresolved_refs: acc.unresolved_refs,
+            ambiguous_refs: acc.ambiguous_refs + 1,
+            unique_refs: acc.unique_refs,
+          }
       }
     },
   )

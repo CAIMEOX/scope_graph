@@ -57,10 +57,10 @@ fn walk_parent_chain(
 ) -> Unit raise ScopeGraphError {
   guard current is Some(scope_id) else { return () }
   if !is_valid_scope_id(graph, scope_id) {
-    raise ScopeGraphError::InvalidParent(scope=origin_scope, parent=scope_id)
+    raise InvalidParent(scope=origin_scope, parent=scope_id)
   }
   if seen.contains(scope_id) {
-    raise ScopeGraphError::ParentCycle(scope=origin_scope)
+    raise ParentCycle(scope=origin_scope)
   }
   walk_parent_chain(
     graph,
@@ -87,7 +87,7 @@ fn ensure_no_parent_cycle(
 fn ensure_import_subset(scope : ScopeNode) -> Unit raise ScopeGraphError {
   scope.import_ref_ids.each(ref_id => {
     if !scope.ref_ids.contains(ref_id) {
-      raise ScopeGraphError::ImportRefNotInScopeRefs(scope=scope.id, ref_id~)
+      raise ImportRefNotInScopeRefs(scope=scope.id, ref_id~)
     }
   })
 }
@@ -98,7 +98,7 @@ fn ScopeGraph::validate_scope_nodes(
 ) -> Unit raise ScopeGraphError {
   self.scopes.eachi((idx, scope) => {
     if scope.id != idx {
-      raise ScopeGraphError::ScopeIdMismatch(index=idx, actual=scope.id)
+      raise ScopeIdMismatch(index=idx, actual=scope.id)
     }
     guard scope.parent is Some(parent_id) else {
       ensure_no_parent_cycle(self, scope.id)
@@ -106,7 +106,7 @@ fn ScopeGraph::validate_scope_nodes(
       return ()
     }
     if !is_valid_scope_id(self, parent_id) {
-      raise ScopeGraphError::InvalidParent(scope=scope.id, parent=parent_id)
+      raise InvalidParent(scope=scope.id, parent=parent_id)
     }
     ensure_no_parent_cycle(self, scope.id)
     ensure_import_subset(scope)
@@ -120,7 +120,7 @@ fn ScopeGraph::decl_owner_counts(
   self.scopes.fold(init=@ihashmap.new(), (counts, scope) => {
     scope.decl_ids.fold(init=counts, (next_counts, decl_id) => {
       if !is_valid_decl_id(self, decl_id) {
-        raise ScopeGraphError::InvalidDeclIdInScope(scope=scope.id, decl_id~)
+        raise InvalidDeclIdInScope(scope=scope.id, decl_id~)
       }
       increment_owner_count(next_counts, decl_id)
     })
@@ -134,7 +134,7 @@ fn ScopeGraph::ref_owner_counts(
   self.scopes.fold(init=@ihashmap.new(), (counts, scope) => {
     scope.ref_ids.fold(init=counts, (next_counts, ref_id) => {
       if !is_valid_ref_id(self, ref_id) {
-        raise ScopeGraphError::InvalidRefIdInScope(scope=scope.id, ref_id~)
+        raise InvalidRefIdInScope(scope=scope.id, ref_id~)
       }
       increment_owner_count(next_counts, ref_id)
     })
@@ -148,30 +148,24 @@ fn ScopeGraph::validate_decl_nodes(
 ) -> Unit raise ScopeGraphError {
   self.decls.eachi((idx, decl) => {
     if decl.id != idx {
-      raise ScopeGraphError::DeclIdMismatch(index=idx, actual=decl.id)
+      raise DeclIdMismatch(index=idx, actual=decl.id)
     }
     if !is_valid_scope_id(self, decl.scope_id) {
-      raise ScopeGraphError::InvalidDeclScope(decl_id=idx, scope=decl.scope_id)
+      raise InvalidDeclScope(decl_id=idx, scope=decl.scope_id)
     }
     let count = owner_count(decl_counts, idx)
     if count != 1 {
-      raise ScopeGraphError::DeclOwnerNotUnique(decl_id=idx, count~)
+      raise DeclOwnerNotUnique(decl_id=idx, count~)
     }
 
     let owner_scope = self.scopes[decl.scope_id]
     if !owner_scope.decl_ids.contains(idx) {
-      raise ScopeGraphError::DeclMissingFromOwnerScope(
-        decl_id=idx,
-        scope=decl.scope_id,
-      )
+      raise DeclMissingFromOwnerScope(decl_id=idx, scope=decl.scope_id)
     }
 
     guard decl.assoc_scope_id is Some(named_scope_id) else { return () }
     if !is_valid_scope_id(self, named_scope_id) {
-      raise ScopeGraphError::InvalidAssocScope(
-        decl_id=idx,
-        scope=named_scope_id,
-      )
+      raise InvalidAssocScope(decl_id=idx, scope=named_scope_id)
     }
   })
 }
@@ -183,33 +177,24 @@ fn ScopeGraph::validate_ref_nodes(
 ) -> Unit raise ScopeGraphError {
   self.refs.eachi((idx, ref_node) => {
     if ref_node.id != idx {
-      raise ScopeGraphError::RefIdMismatch(index=idx, actual=ref_node.id)
+      raise RefIdMismatch(index=idx, actual=ref_node.id)
     }
     if !is_valid_scope_id(self, ref_node.scope_id) {
-      raise ScopeGraphError::InvalidRefScope(
-        ref_id=idx,
-        scope=ref_node.scope_id,
-      )
+      raise InvalidRefScope(ref_id=idx, scope=ref_node.scope_id)
     }
     let count = owner_count(ref_counts, idx)
     if count != 1 {
-      raise ScopeGraphError::RefOwnerNotUnique(ref_id=idx, count~)
+      raise RefOwnerNotUnique(ref_id=idx, count~)
     }
 
     let owner_scope = self.scopes[ref_node.scope_id]
     if !owner_scope.ref_ids.contains(idx) {
-      raise ScopeGraphError::RefMissingFromOwnerScope(
-        ref_id=idx,
-        scope=ref_node.scope_id,
-      )
+      raise RefMissingFromOwnerScope(ref_id=idx, scope=ref_node.scope_id)
     }
 
     let in_import_set = owner_scope.import_ref_ids.contains(idx)
     if in_import_set != ref_node.is_import {
-      raise ScopeGraphError::ImportFlagMismatch(
-        ref_id=idx,
-        scope=ref_node.scope_id,
-      )
+      raise ImportFlagMismatch(ref_id=idx, scope=ref_node.scope_id)
     }
   })
 }
@@ -226,9 +211,5 @@ pub fn ScopeGraph::validate(self : ScopeGraph) -> Unit raise ScopeGraphError {
 
 ///|
 pub fn ScopeGraph::is_well_formed(self : ScopeGraph) -> Bool {
-  try self.validate() catch {
-    _ => false
-  } noraise {
-    _ => true
-  }
+  (try? self.validate()) is Ok(_)
 }
